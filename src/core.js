@@ -285,7 +285,8 @@ export function addFinding(blitz, { note, severity, screenshot = null, reporter 
 }
 
 /** A finding with { status, heuristic, severity } applied where the rules allow: sent is final, a
- *  status only moves along TRANSITIONS, and filing it (or taking it back to To sort) moves it too. Returns the same object when nothing changes. */
+ *  status only moves along TRANSITIONS, and filing it (or taking it back to To sort) moves it too.
+ *  Returns the same object when nothing changes. */
 export function patchFinding(f, { status, heuristic, severity } = {}) {
   if (f.status === 'sent') return f;
   const next = { ...f };

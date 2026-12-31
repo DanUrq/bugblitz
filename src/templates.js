@@ -324,7 +324,9 @@ function card(f, justLogged) {
         change: 'category',
         label: unsorted ? 'Category' : 'Move to another category',
         value: f.heuristic,
-        options: categoryOptions,
+        options: unsorted
+          ? categoryOptions
+          : [...categoryOptions, { value: DEFAULT_HEURISTIC, label: HEURISTICS[DEFAULT_HEURISTIC].label }],
         ask: 'Sort into…',
         says: unsorted ? '' : 'Move', // the column already says which category it's in
         cls: unsorted ? ' ask' : '',

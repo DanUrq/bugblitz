@@ -20,6 +20,7 @@ import {
   SEVERITY_HINTS,
   STATUS_LABELS,
   HEURISTICS,
+  DEFAULT_HEURISTIC,
   STARTER_FLOWS,
   FormError,
   toggleFlow,
@@ -695,7 +696,8 @@ export function mountBugBlitz(
       card.classList.add('bb-pop');
     }
     const back = `<button type="button" data-action="refile" data-id="${esc(fid)}" data-to="${was}">Undo</button>`;
-    say(`Moved to ${esc(HEURISTICS[key].label)}. ${undo ? back : ''}`, { ms: 5000 });
+    const label = esc(HEURISTICS[key].label);
+    say(`${key === DEFAULT_HEURISTIC ? 'Back in' : 'Moved to'} ${label}.${undo ? ` ${back}` : ''}`, { ms: 5000 });
   }
 
   /* ---------- events ---------- */

@@ -1,4 +1,4 @@
-// Dragging a finding from one category to another, with a mouse or a pen. On touch a drag has to stay a
+// Dragging a finding from one category to another, with a mouse. On touch a drag has to stay a
 // scroll, so there, and on a keyboard, the card's category picker does the same job.
 //
 // A card with data-drag can be picked up; anything with data-drop takes it. Categories with nothing in
@@ -19,7 +19,7 @@ export function nudge(at, from, to, edge = EDGE) {
 }
 
 /** onDrop(id, category) runs when a card is let go over another category. dock(shown) returns the HTML
- *  for the categories that aren't shown. onEnd runs after every drag, dropped or not. */
+ *  for the categories that aren't shown. onEnd runs after every press or drag, dropped or not. */
 export function mountDrag(root, { dock, onDrop, onEnd = () => {} }) {
   const doc = root.ownerDocument;
   const win = doc.defaultView;
@@ -102,7 +102,7 @@ export function mountDrag(root, { dock, onDrop, onEnd = () => {} }) {
     const { card, id, stop, ghost, dockEl, over, home, frame } = held;
     held = null;
     stop.abort();
-    if (!ghost) return;
+    if (!ghost) return onEnd();
     win.cancelAnimationFrame(frame);
     over?.classList.remove('over');
     dockEl.remove();
@@ -162,7 +162,7 @@ export function mountDrag(root, { dock, onDrop, onEnd = () => {} }) {
   root.addEventListener('pointerdown', onDown);
 
   return {
-    isOn: () => !!held?.ghost,
+    isOn: () => !!held, // from the press on, so a redraw can't take the card away under it
     destroy() {
       root.removeEventListener('pointerdown', onDown);
       end(false);
