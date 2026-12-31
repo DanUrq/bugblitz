@@ -17,7 +17,7 @@ const f = (id, min, heuristic, severity, status, reporter, note) => ({
 
 export const SAMPLE = {
   id: 'example',
-  sampleRev: 2, // bump when the example changes: browsers holding an older copy get this one (core.js loadStore)
+  sampleRev: 3, // bump when the example changes: browsers holding an older copy get this one (core.js loadStore)
   product: 'Fernly, a savings app',
   url: '',
   createdAt: at(0),
@@ -48,7 +48,7 @@ export const SAMPLE = {
       9,
       'real_world_match',
       'medium',
-      'open',
+      'triaged',
       'Bertie',
       '“Sweep” on the goal screen. I had to guess it means moving leftover money in. Plain words, or a one-line explainer.',
     ),
@@ -57,7 +57,7 @@ export const SAMPLE = {
       11,
       'user_control',
       'high',
-      'open',
+      'triaged',
       'Rob',
       'No way to back out of the link-a-bank flow once it starts. Closing the sheet drops me on the home screen with nothing saved.',
     ),
@@ -71,7 +71,7 @@ export const SAMPLE = {
       'Wally',
       'Withdraw lets me enter more than the goal holds. It only fails after I confirm.',
     ),
-    f('s7', 16, 'error_prevention', 'medium', 'open', 'Bertie', 'Empty amount field still enables Continue.'),
+    f('s7', 16, 'error_prevention', 'medium', 'triaged', 'Bertie', 'Empty amount field still enables Continue.'),
     f(
       's8',
       18,

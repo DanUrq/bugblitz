@@ -6,14 +6,14 @@ A free mini app for running a bug blitz. Your team walks the same core flows on 
 
 Try it: [urquhart.design/bugblitz](https://www.urquhart.design/bugblitz/). How it works: [the guide](https://www.urquhart.design/bugblitz/docs/).
 
-![Triage: findings sorted into plain categories, each card a Keep or Dismiss](docs/triage.png)
+![Triage: findings sorted into plain categories, dragged or picked into place](docs/triage.png)
 
 ## What it does
 
 - **Set up in two minutes.** Name the product, link the build, list the flows, pick the minutes per tester.
 - **Share one link.** Testers add a name and they're in. No accounts. Private blitzes work only through their link; open ones are listed for anyone to join, up to a cap.
 - **Test.** A timer, the flows checklist, and a note box: what you did, what you expected, what happened, with a screenshot if it helps (drop or paste). Testers say how bad it is in plain words (Minor, Annoying, Serious, Blocks me) and never have to classify anything.
-- **Triage.** Findings land in To sort. Each card asks one thing: keep it or dismiss it. File them into plain categories, each mapped to one of Nielsen's usability heuristics.
+- **Triage.** Findings land in To sort. Drag each one into a plain category, or pick it from the card, and dismiss what isn't worth fixing. Each category maps to one of Nielsen's usability heuristics.
 - **Tickets.** Export the findings as Markdown, give them to Claude with the [Bug Blitz skill](skill/bug-blitz-tickets/SKILL.md) and a tracker connector (Linear, GitHub Issues, Jira), and it drafts the tickets, shows you the plan, and only then creates and assigns them.
 
 Everyone with the link sees the same board, updating every few seconds. Without a server, a blitz works on one device and the export works the same.
@@ -68,10 +68,13 @@ mountBugBlitz(document.getElementById('app'), {
   appUrl: null,               // the app's address, for invite links (defaults to this page)
   docsUrl: null,              // a guide to link from the home (none by default)
   className: '',              // a class on the app, for theming
+  bugs: true,                 // the beetles on the home; false leaves them out and loads nothing
 });
 ```
 
-Theme it by setting the `--bb-*` custom properties on `.bb-app` (see `src/style.js` and `index.html`).
+Theme it by setting the `--bb-*` custom properties on `.bb-app` (see `src/style.js` and `index.html`). The main ones are `--bb-ink`, `--bb-muted`, `--bb-paper`, `--bb-soft` and `--bb-rule` for text and surfaces, `--bb-accent` for the main buttons, and `--bb-brand` for what's picked. Without them the app is lilac and indigo, in a light and a dark version: it takes the dark one when the page around it sets `color-scheme: dark`.
+
+The beetles are a still image first (`src/bugs.webp`). `src/bugs.js` draws them live with WebGL 2, without a library. It loads once the home is on screen and the browser is idle, stops when it's off screen or in a hidden tab, and isn't loaded for people who prefer reduced motion. How to make the still again is at the top of that file.
 
 ## The Claude skill
 
@@ -90,6 +93,10 @@ src/templates.js      the app's HTML
 src/routes.js         the addresses (#/new, #/b/<id>, #/r/<room>)
 src/sync.js           the line to the server
 src/image.js          screenshots, scaled down
+src/bugs.js           the beetles on the home, in WebGL (src/bugs.webp is the still)
+src/swarm.js          how the beetles move
+src/menu.js           the dropdowns
+src/drag.js           dragging a finding between categories
 src/style.js          the styles, themed by --bb-* properties
 src/copy.js           the home and setup copy
 src/sample.js         the example blitz (a made-up savings app)
@@ -108,6 +115,6 @@ Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md), an
 
 ## License
 
-[MIT](LICENSE). Geist and Geist Mono are by Vercel, under the [SIL Open Font License](fonts/OFL.txt).
+[MIT](LICENSE). Geist is by Vercel, under the [SIL Open Font License](fonts/OFL.txt).
 
 Made by [Daniel Urquhart](https://www.urquhart.design/).

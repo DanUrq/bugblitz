@@ -60,10 +60,11 @@ export const SEVERITY_HINTS = {
   critical: 'You can’t finish what you were doing.',
 };
 
-// A finding is New until someone decides it's worth fixing (Kept) or not (Dismissed), and Sent
-// once it's in the tracker. Sent is final; a dismissed finding can be brought back.
+// A finding counts unless someone dismisses it. It's To sort until it's filed under a category, which
+// makes it Sorted, and Ticketed once it's in the tracker. Ticketed is final; a dismissed finding can be
+// brought back. (The ids are older than the labels: they're what stored and shared blitzes hold.)
 export const STATUSES = ['open', 'triaged', 'sent', 'dismissed'];
-export const STATUS_LABELS = { open: 'New', triaged: 'Kept', sent: 'Sent', dismissed: 'Dismissed' };
+export const STATUS_LABELS = { open: 'To sort', triaged: 'Sorted', sent: 'Ticketed', dismissed: 'Dismissed' };
 const TRANSITIONS = { open: ['triaged', 'sent', 'dismissed'], triaged: ['sent', 'dismissed', 'open'], sent: [], dismissed: ['open'] };
 export const canMove = (from, to) => (TRANSITIONS[from] || []).includes(to);
 
@@ -163,6 +164,9 @@ export function createBlitz({ product, url = '', flows = [], minutes = LIMITS.mi
   });
 }
 
+/** Filing a finding is what sorts it, so one with a category is never still to sort. */
+const settled = (status, heuristic) => (status === 'open' && heuristic !== DEFAULT_HEURISTIC ? 'triaged' : status);
+
 /** A finding with every field checked, or null when it has no id or note. */
 export function cleanFinding(f, { reporter = 'You' } = {}) {
   if (!f || !f.id) return null;
@@ -175,12 +179,13 @@ export function cleanFinding(f, { reporter = 'You' } = {}) {
     typeof f.screenshot === 'string' && (f.screenshot.startsWith('data:image/') || f.screenshot.startsWith(`${API}?`))
       ? f.screenshot
       : null;
+  const heuristic = HEURISTICS[f.heuristic] ? f.heuristic : DEFAULT_HEURISTIC;
   return {
     id: String(f.id),
     note,
-    heuristic: HEURISTICS[f.heuristic] ? f.heuristic : DEFAULT_HEURISTIC,
+    heuristic,
     severity: SEVERITIES.includes(f.severity) ? f.severity : DEFAULT_SEVERITY,
-    status: STATUSES.includes(f.status) ? f.status : 'open',
+    status: settled(STATUSES.includes(f.status) ? f.status : 'open', heuristic),
     reporter:
       String(f.reporter || '')
         .trim()
@@ -279,13 +284,18 @@ export function addFinding(blitz, { note, severity, screenshot = null, reporter 
   return { blitz: { ...blitz, findings: [...blitz.findings, finding] }, finding };
 }
 
-/** A finding with { status, heuristic, severity } applied where the rules allow: sent is final,
- *  and a status only moves along TRANSITIONS. Returns the same object when nothing changes. */
+/** A finding with { status, heuristic, severity } applied where the rules allow: sent is final, a
+ *  status only moves along TRANSITIONS, and filing it (or taking it back to To sort) moves it too.
+ *  Returns the same object when nothing changes. */
 export function patchFinding(f, { status, heuristic, severity } = {}) {
   if (f.status === 'sent') return f;
   const next = { ...f };
   if (status && canMove(f.status, status)) next.status = status;
-  if (heuristic && HEURISTICS[heuristic]) next.heuristic = heuristic;
+  if (heuristic && HEURISTICS[heuristic]) {
+    next.heuristic = heuristic;
+    if (heuristic === DEFAULT_HEURISTIC && next.status === 'triaged' && !status) next.status = 'open';
+  }
+  next.status = settled(next.status, next.heuristic);
   if (severity && SEVERITIES.includes(severity)) next.severity = severity;
   const changed = next.status !== f.status || next.heuristic !== f.heuristic || next.severity !== f.severity;
   return changed ? { ...next, updatedAt: now() } : f;
@@ -311,8 +321,8 @@ export function removeFinding(blitz, id) {
   return canRemove(f) ? { ...blitz, findings: blitz.findings.filter((x) => x !== f) } : blitz;
 }
 
-/** Every kept finding marked as sent, after the export. Returns the blitz and the ids it moved. */
-export function markKeptSent(blitz) {
+/** Every sorted finding marked as ticketed, after the export. Returns the blitz and the ids it moved. */
+export function markTicketed(blitz) {
   const ids = blitz.findings.filter((f) => f.status === 'triaged').map((f) => f.id);
   return { blitz: ids.reduce((b, id) => moveFinding(b, id, 'sent'), blitz), ids };
 }
@@ -322,9 +332,9 @@ export function filterFindings(findings, { status = 'all', severity = 'all' } = 
   return findings.filter((f) => (status === 'all' || f.status === status) && (severity === 'all' || f.severity === severity));
 }
 
-/** Findings by heuristic, in board order, most severe first within each. */
+/** Findings by heuristic, in board order: most severe first within each, dismissed ones last. */
 export function byHeuristic(findings) {
-  const rank = (f) => SEVERITIES.length - SEVERITIES.indexOf(f.severity);
+  const rank = (f) => SEVERITIES.length - SEVERITIES.indexOf(f.severity) + (f.status === 'dismissed' ? 10 : 0);
   return HEURISTIC_KEYS.map((key) => ({
     key,
     ...HEURISTICS[key],

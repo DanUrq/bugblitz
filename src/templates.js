@@ -27,15 +27,32 @@ const svg = (viewBox, body, width = 1.6) =>
   `<svg viewBox="${viewBox}" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 
 export const ICONS = {
-  bug: svg(
-    '0 0 24 24',
-    '<path d="M9 6.5a3 3 0 0 1 6 0"/><rect x="7" y="8" width="10" height="12" rx="5"/><path d="M12 11v9M7 13H3.5M17 13h3.5M7.5 17.5l-3 2M16.5 17.5l3 2M7.5 9.5l-3-2M16.5 9.5l3-2"/>',
-  ),
+  // The beetle, in its own colours (favicon.svg has the same one).
+  bug: '<svg viewBox="2 2 28 28" aria-hidden="true"><g fill="none" stroke="#1d1440" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M13.4 7.6 11.2 3.4M18.6 7.6l2.2-4.2M10.4 15 4.6 11.4M21.6 15l5.8-3.6M10 19.5H3.6M22 19.5h6.4M11 24l-5.2 4M21 24l5.2 4"/></g><ellipse cx="16" cy="20.6" rx="7.4" ry="9" fill="#4632ad"/><path d="M16 14v15.4" stroke="#1d1440" stroke-width="1.1"/><ellipse cx="16" cy="10.4" rx="6.4" ry="5" fill="#1d1440"/><g fill="#fff"><circle cx="12.9" cy="9.7" r="3.1"/><circle cx="19.1" cy="9.7" r="3.1"/></g><g fill="#0c0a12"><circle cx="13.6" cy="10.4" r="1.45"/><circle cx="19.8" cy="10.4" r="1.45"/></g></svg>',
   tick: svg('0 0 12 12', '<path d="M2.5 6.5l2.3 2.3L9.5 3.8"/>', 1.8),
+  plus: svg('0 0 12 12', '<path d="M6 2v8M2 6h8"/>'),
+  chevron: svg('0 0 12 12', '<path d="M3 4.5l3 3 3-3"/>'),
 };
+
+// The still of the beetles (bugs.js brings them to life). Its address is worked out from this file's, so
+// it's found wherever the app is served from.
+const BUGS = new URL('./bugs.webp', import.meta.url).href;
 
 const back = '<a class="bb-back" href="#/" data-action="go" data-to="home">← All blitzes</a>';
 const tag = (text, extra = '') => `<span class="bb-tag bb-mono${extra}">${text}</span>`;
+
+// A dropdown: a button and its list, run by menu.js. `ask` is what the button says before a choice,
+// `says` what it always says.
+const picker = ({ change, label, value, options, ask = '', says = '', cls = '' }) => {
+  const text = (o) =>
+    `<span class="bb-pick-l">${o.dot ? `<i class="bb-dot ${o.dot}" aria-hidden="true"></i>` : ''}<span>${esc(o.label)}</span>${o.count ? '<b class="bb-n"></b>' : ''}</span>`;
+  const picked = says ? { label: says } : options.find((o) => o.value === value) || { label: ask };
+  return `<span class="bb-picker"><button type="button" class="bb-pick${cls}" role="combobox" data-change="${change}" value="${esc(value)}" aria-label="${esc(label)}" aria-haspopup="listbox" aria-expanded="false">${text(picked)}${ICONS.chevron}</button><ul class="bb-menu" role="listbox" popover="manual" aria-label="${esc(label)}">${options
+    .map((o) => `<li role="option" data-value="${esc(o.value)}" aria-selected="${o.value === value}">${text(o)}${ICONS.tick}</li>`)
+    .join('')}</ul></span>`;
+};
+const severityOptions = [...SEVERITIES].reverse().map((s) => ({ value: s, label: SEVERITY_LABELS[s], dot: s }));
+const categoryOptions = SORTABLE_HEURISTICS.map((k) => ({ value: k, label: HEURISTICS[k].label }));
 
 /* ---------- the frame ---------- */
 
@@ -61,16 +78,19 @@ function blitzRow(b) {
   return `<li><a href="${routeHash(routeFor(b))}" data-action="open" data-id="${esc(b.id)}"><b>${esc(b.product)} ${kind}</b><span class="bb-mono">${summary(b)}</span></a></li>`;
 }
 
-export function homeView({ blitzes, uid, docsUrl, newTab }) {
+export function homeView({ blitzes, uid, docsUrl, newTab, bugs = true }) {
   const example = blitzes.find((b) => b.example);
   return `<section class="bb-home">
-  <div class="bb-hero">
-    <h1>${esc(COPY.title)}</h1>
-    <p class="bb-lead">${esc(COPY.lead)}</p>
-    <div class="bb-ctas">
-      <a class="bb-btn solid big" href="#/new" data-action="go" data-to="new">${esc(COPY.start)}</a>
-      ${example ? `<a class="bb-btn big" href="${routeHash(routeFor(example))}" data-action="open" data-id="${esc(example.id)}">${esc(COPY.example)}</a>` : ''}
+  <div class="bb-hero${bugs ? ' with-bugs' : ''}">
+    <div>
+      <h1>${esc(COPY.title)}</h1>
+      <p class="bb-lead">${esc(COPY.lead)}</p>
+      <div class="bb-ctas">
+        <a class="bb-btn solid big" href="#/new" data-action="go" data-to="new">${esc(COPY.start)}</a>
+        ${example ? `<a class="bb-btn big" href="${routeHash(routeFor(example))}" data-action="open" data-id="${esc(example.id)}">${esc(COPY.example)}</a>` : ''}
+      </div>
     </div>
+    ${bugs ? `<div class="bb-bugs" aria-hidden="true"><img src="${esc(BUGS)}" alt="" width="1200" height="900" decoding="async"></div>` : ''}
   </div>
   ${blitzes.length ? `<section class="bb-sec" aria-labelledby="${uid}-yours"><h2 id="${uid}-yours" class="bb-h">${esc(COPY.yours)}</h2><ul class="bb-rows">${blitzes.map(blitzRow).join('')}</ul></section>` : ''}
   <section class="bb-sec bb-open-list" aria-labelledby="${uid}-open" hidden><h2 id="${uid}-open" class="bb-h">${esc(COPY.openList)}</h2><ul class="bb-rows"></ul></section>
@@ -191,9 +211,12 @@ export function blitzView(b, { tab, uid }) {
     <div class="bb-tools">${tools.join('')}</div>
   </div>
   ${keep}
-  <div class="bb-tabs" role="tablist" aria-label="Blitz">
-    <button type="button" role="tab" class="bb-tab" data-action="tab" data-tab="test" aria-selected="${tab === 'test'}">Test</button>
-    <button type="button" role="tab" class="bb-tab" data-action="tab" data-tab="triage" aria-selected="${tab === 'triage'}">Triage <b class="bb-count-open"></b></button>
+  <div class="bb-bar">
+    <div class="bb-tabs" role="tablist" aria-label="Blitz" data-on="${tab}">
+      <button type="button" role="tab" class="bb-tab" data-action="tab" data-tab="test" aria-selected="${tab === 'test'}">Test</button>
+      <button type="button" role="tab" class="bb-tab" data-action="tab" data-tab="triage" aria-selected="${tab === 'triage'}">Triage <b class="bb-count-open"></b></button>
+    </div>
+    ${tab === 'triage' ? filters() : ''}
   </div>
   ${tab === 'test' ? testView(uid) : triageView()}
 </section>`;
@@ -226,7 +249,7 @@ function testView(uid) {
           <div class="bb-seg">${SEVERITIES.map((s) => `<label><input type="radio" name="severity" value="${s}" data-change="severity-hint"${s === DEFAULT_SEVERITY ? ' checked' : ''}><span><i class="bb-dot ${s}"></i>${SEVERITY_LABELS[s]}</span></label>`).join('')}</div>
         </div>
         <div class="bb-compose-end">
-          <button type="button" class="bb-btn bb-attach" data-action="attach">Screenshot</button>
+          <button type="button" class="bb-btn bb-attach" data-action="attach">${ICONS.plus}<span>Screenshot</span></button>
           <button type="submit" class="bb-btn solid">Log finding</button>
         </div>
       </div>
@@ -241,20 +264,26 @@ function testView(uid) {
 </div>`;
 }
 
-function triageView() {
-  return `<div role="tabpanel" class="bb-triage">
-  <div class="bb-filters">
-    <div class="bb-chips" role="group" aria-label="Show findings by status"></div>
-    <button type="button" class="bb-btn bb-mark-sent" data-action="mark-sent" hidden></button>
-    <select class="bb-select" data-change="filter-severity" aria-label="Show findings by how bad they are"><option value="all">Any level</option>${[
-      ...SEVERITIES,
-    ]
-      .reverse()
-      .map((s) => `<option value="${s}">${SEVERITY_LABELS[s]}</option>`)
-      .join('')}</select>
-  </div>
-  <div class="bb-board"></div>
-</div>`;
+const triageView = () => '<div role="tabpanel" class="bb-triage"><div class="bb-board"></div></div>';
+
+const statusOptions = ['all', ...STATUSES].map((s) => ({ value: s, label: s === 'all' ? 'All findings' : STATUS_LABELS[s], count: true }));
+
+function filters() {
+  const status = picker({
+    change: 'filter-status',
+    label: 'Show findings by status',
+    value: 'all',
+    options: statusOptions,
+    cls: ' raised',
+  });
+  const level = picker({
+    change: 'filter-severity',
+    label: 'Show findings by how bad they are',
+    value: 'all',
+    options: [{ value: 'all', label: 'Any level' }, ...severityOptions],
+    cls: ' raised',
+  });
+  return `<div class="bb-filters"><button type="button" class="bb-btn bb-mark-sent" data-action="mark-sent" hidden></button>${status}${level}</div>`;
 }
 
 /* ---------- the parts of a blitz that change ---------- */
@@ -281,42 +310,46 @@ export function feed(b, justLogged) {
     .join('');
 }
 
-export const statusChips = (b, active) => {
-  const c = counts(b.findings);
-  return ['all', ...STATUSES]
-    .map(
-      (s) =>
-        `<button type="button" class="bb-chip" data-action="status-filter" data-status="${s}" aria-pressed="${active === s}">${s === 'all' ? 'All' : STATUS_LABELS[s]} <b>${c[s]}</b></button>`,
-    )
-    .join('');
-};
-
-// A triage card asks one thing: worth fixing? Keep or Dismiss, with Undo. How bad and where it's
-// filed are two small pickers; on a finding still to sort, the filing picker says so.
+// A triage card: what happened, how bad, and where it's filed. Filing it (the picker, or a drag) is the
+// yes; Dismiss is the no, with an Undo.
 function card(f, justLogged) {
-  const sent = f.status === 'sent';
+  const done = f.status === 'sent' || f.status === 'dismissed';
   const unsorted = f.heuristic === DEFAULT_HEURISTIC;
-  const severity = sent
+  const severity = done
     ? `<span class="bb-pick ro"><i class="bb-dot ${f.severity}" aria-hidden="true"></i>${SEVERITY_LABELS[f.severity]}</span>`
-    : `<label class="bb-pick"><i class="bb-dot ${f.severity}" aria-hidden="true"></i><select data-change="severity" aria-label="How bad">${SEVERITIES.map((s) => `<option value="${s}"${s === f.severity ? ' selected' : ''}>${SEVERITY_LABELS[s]}</option>`).join('')}</select></label>`;
-  const category = sent
+    : picker({ change: 'severity', label: 'How bad', value: f.severity, options: severityOptions });
+  const category = done
     ? ''
-    : `<label class="bb-pick${unsorted ? ' ask' : ''}"><select data-change="category" aria-label="Category">${unsorted ? `<option value="${DEFAULT_HEURISTIC}" selected>Sort into…</option>` : ''}${SORTABLE_HEURISTICS.map((k) => `<option value="${k}"${k === f.heuristic ? ' selected' : ''}>${esc(HEURISTICS[k].label)}</option>`).join('')}</select></label>`;
-  const undo = '<button type="button" class="bb-undo-s" data-action="move" data-to="open">Undo</button>';
-  const decision = {
-    open: '<button type="button" class="bb-do keep" data-action="move" data-to="triaged">Keep</button><button type="button" class="bb-do" data-action="move" data-to="dismissed">Dismiss</button>',
-    triaged: `<span class="bb-state ok">${ICONS.tick}Kept</span>${undo}`,
-    dismissed: `<span class="bb-state">Dismissed</span>${undo}`,
-    sent: `<span class="bb-state ok">${ICONS.tick}Sent</span>`,
-  }[f.status];
-  return `<li class="bb-f ${f.status}${f.id === justLogged ? ' new' : ''}" data-id="${esc(f.id)}" tabindex="-1">
+    : picker({
+        change: 'category',
+        label: unsorted ? 'Category' : 'Move to another category',
+        value: f.heuristic,
+        options: unsorted
+          ? categoryOptions
+          : [...categoryOptions, { value: DEFAULT_HEURISTIC, label: HEURISTICS[DEFAULT_HEURISTIC].label }],
+        ask: 'Sort into…',
+        says: unsorted ? '' : 'Move', // the column already says which category it's in
+        cls: unsorted ? ' ask' : '',
+      });
+  const end =
+    {
+      sent: `<span class="bb-state ok">${ICONS.tick}${STATUS_LABELS.sent}</span>`,
+      dismissed: `<span class="bb-state">${STATUS_LABELS.dismissed}</span><button type="button" class="bb-quiet" data-action="move" data-to="open">Undo</button>`,
+    }[f.status] || '<button type="button" class="bb-quiet" data-action="move" data-to="dismissed">Dismiss</button>';
+  return `<li class="bb-f ${f.status}${f.id === justLogged ? ' new' : ''}" data-id="${esc(f.id)}"${done ? '' : ' data-drag'} tabindex="-1">
   ${f.screenshot ? `<button type="button" class="bb-thumb" data-action="thumb" aria-expanded="false" aria-label="Screenshot: show it larger"><img src="${esc(f.screenshot)}" alt="Screenshot attached to this finding"></button>` : ''}
   <p>${esc(f.note)}</p>
-  <div class="bb-f-by bb-mono">${esc(f.reporter)} · ${esc(ago(f.createdAt))}</div>
   <div class="bb-f-pick">${severity}${category}</div>
-  <div class="bb-f-do">${decision}</div>
+  <div class="bb-f-do"><span class="bb-mono">${esc(f.reporter)} · ${esc(ago(f.createdAt))}</span>${end}</div>
 </li>`;
 }
+
+/** The categories that aren't on the board, to drop a finding on while one is being dragged. */
+export const dock = (shown) =>
+  Object.keys(HEURISTICS)
+    .filter((key) => !shown.includes(key))
+    .map((key) => `<span data-drop="${key}">${esc(HEURISTICS[key].label)}</span>`)
+    .join('');
 
 export function board(b, filter, justLogged) {
   if (!b.findings.length) return '<div class="bb-panel bb-empty">Nothing to triage yet. Log findings on the Test tab.</div>';
@@ -324,7 +357,7 @@ export function board(b, filter, justLogged) {
   if (!columns.length) return '<div class="bb-panel bb-empty">No findings match these filters.</div>';
   return columns
     .map(
-      (col) => `<section class="bb-panel bb-col" aria-label="${esc(col.label)}">
+      (col) => `<section class="bb-panel bb-col" data-drop="${col.key}" aria-label="${esc(col.label)}">
   <header><h4>${esc(col.label)}<span class="bb-mono">${col.findings.length}</span></h4>${col.key === DEFAULT_HEURISTIC ? '' : `<span class="bb-mono bb-nielsen">${esc(col.nielsen)}</span>`}<p>${esc(col.hint)}</p></header>
   <ul class="bb-list">${col.findings.map((f) => card(f, justLogged)).join('')}</ul>
 </section>`,
