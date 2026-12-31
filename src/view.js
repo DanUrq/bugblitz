@@ -1,7 +1,7 @@
 // Bug Blitz, the app. One call mounts it into an element:
 //
 //   import { mountBugBlitz } from './src/view.js';
-//   mountBugBlitz(el, { storageKey, example, className, routing, appUrl, docsUrl });
+//   mountBugBlitz(el, { storageKey, example, className, routing, appUrl, docsUrl, bugs });
 //
 //   storageKey  where this browser keeps its blitzes (default 'bug-blitz')
 //   example     the example blitz (default: src/sample.js)
@@ -10,6 +10,7 @@
 //               it inside, for an embed. Pass appUrl then.
 //   appUrl      where the app lives, for invite and admin links (default: this page)
 //   docsUrl     a guide to link from the home and the export (default: none)
+//   bugs        the beetles on the home (default: true); false leaves them out and loads nothing
 //
 // Three views: home, a new blitz, and a blitz with a Test tab (timer, flows, a note box) and a
 // Triage tab (keep or dismiss, how bad, the category, the export). Every change goes through
@@ -82,7 +83,7 @@ function injectStyle(doc) {
 
 export function mountBugBlitz(
   root,
-  { storageKey = 'bug-blitz', example = SAMPLE, className = '', routing = 'hash', appUrl = null, docsUrl = null } = {},
+  { storageKey = 'bug-blitz', example = SAMPLE, className = '', routing = 'hash', appUrl = null, docsUrl = null, bugs = true } = {},
 ) {
   const doc = root.ownerDocument;
   const win = doc.defaultView;
@@ -106,6 +107,7 @@ export function mountBugBlitz(
   let lastActive = Date.now();
   let polling = false;
   let redrawPending = false;
+  let stopBugs = () => {}; // takes the home's beetles down
 
   root.innerHTML = html.frame(className);
   const viewEl = root.querySelector('.bb-view');
@@ -195,6 +197,7 @@ export function mountBugBlitz(
 
   function render() {
     clearInterval(tickTimer);
+    stopBugs();
     const b = current();
     if (route.name === 'blitz' && !b) route = { name: 'home' };
     if (route.name === 'new') viewEl.innerHTML = html.newView(uid);
@@ -204,7 +207,46 @@ export function mountBugBlitz(
       viewEl.innerHTML = html.blitzView(b, { tab: route.tab, uid });
       renderParts();
       tick();
-    } else viewEl.innerHTML = html.homeView({ blitzes: store.blitzes, uid, docsUrl, newTab: routing !== 'hash' });
+    } else {
+      viewEl.innerHTML = html.homeView({ blitzes: store.blitzes, uid, docsUrl, newTab: routing !== 'hash', bugs });
+      if (bugs) stopBugs = startBugs($('.bb-bugs'));
+    }
+  }
+
+  /** The home's beetles. The still is there from the start; once it's in view and the browser has
+   *  nothing better to do, bugs.js loads and they walk. The still stays when the person prefers less
+   *  motion, or when WebGL or the file isn't there. Returns what takes them down. */
+  function startBugs(stage) {
+    let stop = null;
+    let over = false;
+    const still = stage.querySelector('img');
+    still.addEventListener('error', () => {
+      stage.parentElement.classList.remove('with-bugs');
+      stage.remove();
+    });
+    const load = async () => {
+      try {
+        await still.decode();
+        const { mountBugs } = await import('./bugs.js');
+        if (!over) stop = mountBugs(stage);
+      } catch {
+        // the still is enough
+      }
+    };
+    const idle = () => (win.requestIdleCallback ? win.requestIdleCallback(load, { timeout: 3000 }) : setTimeout(load, 300));
+    const inView = new win.IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      inView.disconnect();
+      if (doc.readyState === 'complete') idle();
+      else win.addEventListener('load', idle, { once: true });
+    });
+    if (!win.matchMedia('(prefers-reduced-motion: reduce)').matches) inView.observe(stage);
+    return () => {
+      over = true;
+      inView.disconnect();
+      stop?.();
+      stopBugs = () => {};
+    };
   }
 
   /** Redraws what changes inside a blitz, keeping focus on the control it was on. */
@@ -707,6 +749,7 @@ export function mountBugBlitz(
       clearTimeout(toastTimer);
       clearInterval(tickTimer);
       clearInterval(pollTimer);
+      stopBugs();
       doc.removeEventListener('paste', onPaste);
       doc.removeEventListener('visibilitychange', onVisible);
       win.removeEventListener('storage', onStorage);

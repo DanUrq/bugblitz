@@ -68,10 +68,13 @@ mountBugBlitz(document.getElementById('app'), {
   appUrl: null,               // the app's address, for invite links (defaults to this page)
   docsUrl: null,              // a guide to link from the home (none by default)
   className: '',              // a class on the app, for theming
+  bugs: true,                 // the beetles on the home; false leaves them out and loads nothing
 });
 ```
 
-Theme it by setting the `--bb-*` custom properties on `.bb-app` (see `src/style.js` and `index.html`).
+Theme it by setting the `--bb-*` custom properties on `.bb-app` (see `src/style.js` and `index.html`). The main ones are `--bb-ink`, `--bb-muted`, `--bb-paper`, `--bb-soft` and `--bb-rule` for text and surfaces, `--bb-accent` for the main buttons, and `--bb-brand` for what's picked or kept. Without them the app is lilac and indigo, in a light and a dark version: it takes the dark one when the page around it sets `color-scheme: dark`.
+
+The beetles are a still image first (`src/bugs.webp`). `src/bugs.js` draws them live with WebGL 2, without a library. It loads once the home is on screen and the browser is idle, stops when nothing moves, and isn't loaded for people who prefer reduced motion. How to make the still again is at the top of that file.
 
 ## The Claude skill
 
@@ -90,6 +93,8 @@ src/templates.js      the app's HTML
 src/routes.js         the addresses (#/new, #/b/<id>, #/r/<room>)
 src/sync.js           the line to the server
 src/image.js          screenshots, scaled down
+src/bugs.js           the beetles on the home, in WebGL (src/bugs.webp is the still)
+src/swarm.js          how the beetles move
 src/style.js          the styles, themed by --bb-* properties
 src/copy.js           the home and setup copy
 src/sample.js         the example blitz (a made-up savings app)
@@ -108,6 +113,6 @@ Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md), an
 
 ## License
 
-[MIT](LICENSE). Geist and Geist Mono are by Vercel, under the [SIL Open Font License](fonts/OFL.txt).
+[MIT](LICENSE). Geist is by Vercel, under the [SIL Open Font License](fonts/OFL.txt).
 
 Made by [Daniel Urquhart](https://www.urquhart.design/).

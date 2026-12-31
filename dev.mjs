@@ -16,6 +16,7 @@ const TYPES = {
   '.md': 'text/markdown; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.webp': 'image/webp',
   '.gif': 'image/gif',
   '.woff2': 'font/woff2',
 };

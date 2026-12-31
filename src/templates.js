@@ -27,12 +27,14 @@ const svg = (viewBox, body, width = 1.6) =>
   `<svg viewBox="${viewBox}" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 
 export const ICONS = {
-  bug: svg(
-    '0 0 24 24',
-    '<path d="M9 6.5a3 3 0 0 1 6 0"/><rect x="7" y="8" width="10" height="12" rx="5"/><path d="M12 11v9M7 13H3.5M17 13h3.5M7.5 17.5l-3 2M16.5 17.5l3 2M7.5 9.5l-3-2M16.5 9.5l3-2"/>',
-  ),
+  // The beetle, in its own colours (favicon.svg has the same one).
+  bug: '<svg viewBox="2 2 28 28" aria-hidden="true"><g fill="none" stroke="#1d1440" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M13.4 7.6 11.2 3.4M18.6 7.6l2.2-4.2M10.4 15 4.6 11.4M21.6 15l5.8-3.6M10 19.5H3.6M22 19.5h6.4M11 24l-5.2 4M21 24l5.2 4"/></g><ellipse cx="16" cy="20.6" rx="7.4" ry="9" fill="#4632ad"/><path d="M16 14v15.4" stroke="#1d1440" stroke-width="1.1"/><ellipse cx="16" cy="10.4" rx="6.4" ry="5" fill="#1d1440"/><g fill="#fff"><circle cx="12.9" cy="9.7" r="3.1"/><circle cx="19.1" cy="9.7" r="3.1"/></g><g fill="#0c0a12"><circle cx="13.6" cy="10.4" r="1.45"/><circle cx="19.8" cy="10.4" r="1.45"/></g></svg>',
   tick: svg('0 0 12 12', '<path d="M2.5 6.5l2.3 2.3L9.5 3.8"/>', 1.8),
 };
+
+// The still of the beetles (bugs.js brings them to life). Its address is worked out from this file's, so
+// it's found wherever the app is served from.
+const BUGS = new URL('./bugs.webp', import.meta.url).href;
 
 const back = '<a class="bb-back" href="#/" data-action="go" data-to="home">← All blitzes</a>';
 const tag = (text, extra = '') => `<span class="bb-tag bb-mono${extra}">${text}</span>`;
@@ -61,16 +63,19 @@ function blitzRow(b) {
   return `<li><a href="${routeHash(routeFor(b))}" data-action="open" data-id="${esc(b.id)}"><b>${esc(b.product)} ${kind}</b><span class="bb-mono">${summary(b)}</span></a></li>`;
 }
 
-export function homeView({ blitzes, uid, docsUrl, newTab }) {
+export function homeView({ blitzes, uid, docsUrl, newTab, bugs = true }) {
   const example = blitzes.find((b) => b.example);
   return `<section class="bb-home">
-  <div class="bb-hero">
-    <h1>${esc(COPY.title)}</h1>
-    <p class="bb-lead">${esc(COPY.lead)}</p>
-    <div class="bb-ctas">
-      <a class="bb-btn solid big" href="#/new" data-action="go" data-to="new">${esc(COPY.start)}</a>
-      ${example ? `<a class="bb-btn big" href="${routeHash(routeFor(example))}" data-action="open" data-id="${esc(example.id)}">${esc(COPY.example)}</a>` : ''}
+  <div class="bb-hero${bugs ? ' with-bugs' : ''}">
+    <div>
+      <h1>${esc(COPY.title)}</h1>
+      <p class="bb-lead">${esc(COPY.lead)}</p>
+      <div class="bb-ctas">
+        <a class="bb-btn solid big" href="#/new" data-action="go" data-to="new">${esc(COPY.start)}</a>
+        ${example ? `<a class="bb-btn big" href="${routeHash(routeFor(example))}" data-action="open" data-id="${esc(example.id)}">${esc(COPY.example)}</a>` : ''}
+      </div>
     </div>
+    ${bugs ? `<div class="bb-bugs" aria-hidden="true"><img src="${esc(BUGS)}" alt="" width="1200" height="900" decoding="async"></div>` : ''}
   </div>
   ${blitzes.length ? `<section class="bb-sec" aria-labelledby="${uid}-yours"><h2 id="${uid}-yours" class="bb-h">${esc(COPY.yours)}</h2><ul class="bb-rows">${blitzes.map(blitzRow).join('')}</ul></section>` : ''}
   <section class="bb-sec bb-open-list" aria-labelledby="${uid}-open" hidden><h2 id="${uid}-open" class="bb-h">${esc(COPY.openList)}</h2><ul class="bb-rows"></ul></section>

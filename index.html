@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#dccbff" />
     <title>Bug Blitz: run a bug blitz with your team</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <meta
@@ -16,22 +17,13 @@
         font-weight: 100 900;
         font-display: swap;
       }
-      @font-face {
-        font-family: 'Geist Mono';
-        src: url(fonts/GeistMono-Variable.woff2) format('woff2');
-        font-weight: 100 900;
-        font-display: swap;
-      }
-      /* The page's tokens. The app takes them through its --bb-* properties (src/style.js). */
+      /* The page is lilac whatever the system prefers. The app has its own colours (src/style.js) and
+         takes only the font from here. */
       :root {
-        color-scheme: dark;
-        --paper: #0b0b0c;
-        --ink: #f2f2f3;
-        --muted: #a9abb1;
-        --rule: #232428;
-        --soft: #141518;
+        color-scheme: light;
+        --ink: #1a1236;
+        --muted: #453a66;
         --sans: Geist, ui-sans-serif, system-ui, sans-serif;
-        --mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace;
       }
       * {
         box-sizing: border-box;
@@ -39,34 +31,32 @@
       html,
       body {
         margin: 0;
-        background: var(--paper);
         color: var(--ink);
         font: 16px/1.6 var(--sans);
         -webkit-font-smoothing: antialiased;
       }
+      html {
+        background: #c8b4ff;
+      }
+      body {
+        min-height: 100vh;
+        background: linear-gradient(160deg, #dccbff, #c8b4ff);
+      }
       .wrap {
         max-width: 1360px;
         margin: 0 auto;
-        padding: 24px 20px 0;
+        padding: 16px 20px 0;
       }
       @media (min-width: 640px) {
         .wrap {
-          padding: 32px 32px 0;
+          padding: 24px 32px 0;
         }
       }
       #app {
         min-height: 70vh;
       }
       #app .bb-app {
-        --bb-ink: var(--ink);
-        --bb-muted: var(--muted);
-        --bb-paper: var(--soft);
-        --bb-soft: var(--paper);
-        --bb-rule: var(--rule);
         --bb-font: var(--sans);
-        --bb-mono: var(--mono);
-        --bb-r: 18px;
-        --bb-r-sm: 10px;
       }
       #app .bb-toast {
         position: fixed;
@@ -76,13 +66,14 @@
       }
       footer {
         margin-top: 96px;
-        padding: 24px 0 40px;
-        border-top: 1px solid var(--rule);
+        padding: 16px 0 32px;
+        border-top: 1px solid rgb(70 50 173 / 0.28);
         display: flex;
         flex-wrap: wrap;
         justify-content: space-between;
-        gap: 8px 24px;
-        font-size: 13px;
+        align-items: center;
+        gap: 0 24px;
+        font-size: 14px;
         color: var(--muted);
       }
       footer nav {
@@ -90,8 +81,16 @@
         gap: 18px;
       }
       footer a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
         color: var(--muted);
         text-decoration: none;
+      }
+      footer a:focus-visible {
+        border-radius: 6px;
+        outline: 3px solid #4632ad;
+        outline-offset: 2px;
       }
       footer span a {
         color: var(--ink);
