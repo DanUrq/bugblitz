@@ -226,7 +226,7 @@ export function normalize(raw) {
     listed: !!b.listed,
     cap: Number(b.cap) || 0,
     testers: Number(b.testers) || 0,
-    gone: !!b.gone, // deleted or expired on the server; this is the last copy
+    gone: !!b.gone, // deleted on the server; this is the last copy
     // this device's part in it
     key: typeof b.key === 'string' && PATTERNS.key.test(b.key) ? b.key : null, // the creator's key
     keySaved: !!b.keySaved,

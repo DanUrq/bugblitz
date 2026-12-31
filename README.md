@@ -37,7 +37,7 @@ npm run lint    # ESLint and Prettier
 It's a static page plus one serverless function, built for [Vercel](https://vercel.com):
 
 1. Import the repo into Vercel. No build step is needed.
-2. In the project's **Storage** tab, add **Upstash for Redis** (the free plan is enough) and a **Blob** store with **Private** access, connected to all environments.
+2. In the project's **Storage** tab, add **Upstash for Redis** (the free plan is enough to try it, see [Limits and data](#limits-and-data)) and a **Blob** store with **Private** access, connected to all environments.
 3. Deploy.
 
 The function reads these variables, which connecting the stores sets for you:
@@ -46,14 +46,17 @@ The function reads these variables, which connecting the stores sets for you:
 | --- | --- |
 | `UPSTASH_REDIS_KV_REST_API_URL`, `UPSTASH_REDIS_KV_REST_API_TOKEN` | The blitzes and findings. `KV_REST_API_URL` / `KV_REST_API_TOKEN` work too. |
 | `BLOB_STORE_ID` | Screenshots, in a private store, served through the function. |
-| `BUG_BLITZ_ADMIN_KEY` | Optional. Lets you unlist or delete any open blitz. |
+| `BUG_BLITZ_ADMIN_KEY` | Lets you unlist or delete any blitz whose id you know. Set it on a public deployment, since nothing deletes itself. 24 lowercase letters and digits, so it works in an admin link: `#/r/<id>/admin/<key>`. |
 
 ### Limits and data
 
-- Every blitz deletes itself, screenshots included, seven days after its last change. The creator can delete it sooner with their admin link.
+- A shared blitz is kept, screenshots included, until its creator deletes it from the app or with their admin link. If they lose the link, only `BUG_BLITZ_ADMIN_KEY` can delete it.
+- Blitzes made before this (when they were temporary) still go seven days after their last change.
+- An open blitz leaves the public list after seven days without a change. Its link still works, and the next change lists it again.
+- Kept data adds up. Upstash's free plan holds 250 MB, and refuses new writes when full. It also deletes a free database after about 30 days without a request (it emails first and takes a backup). To keep blitzes for good, use its pay-as-you-go plan. Leave eviction off. Vercel's Hobby plan includes 1 GB of Blob storage.
 - Up to 20 testers per blitz (open blitzes can set fewer), 300 findings, screenshots up to 700 KB (the app scales them down first).
 - Boards poll a revision number every 4 seconds while visible and in use. A 30-minute blitz with 8 testers costs about 3,600 Redis commands, against Upstash's free 500,000 a month.
-- New blitzes and writes are rate-limited per IP.
+- New blitzes, screenshots and writes are rate-limited per IP: 20 blitzes an hour and 40 a day, 300 screenshots a day, 120 writes a minute.
 
 ## Embed it
 
