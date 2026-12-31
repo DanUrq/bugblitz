@@ -123,7 +123,7 @@ const OPENING = {
   loading: { title: 'Opening the blitz…' },
   gone: {
     title: 'This blitz has gone.',
-    lead: 'Shared blitzes delete themselves seven days after the last change, or when whoever set it up deletes them.',
+    lead: 'It was deleted, or the link is wrong.',
     home: 'Start your own',
   },
   offline: { title: 'Can’t reach the blitz.', lead: 'Check your connection and try again.', home: 'Home', retry: true },
@@ -200,7 +200,7 @@ export function blitzView(b, { tab, uid }) {
   const keep =
     b.room && b.key && !b.keySaved
       ? `<div class="bb-panel bb-keep">
-    <div><b>Save your admin link.</b><p>It’s how you manage this blitz from another device, or after clearing this browser. Keep it to yourself: the invite link is for testers.</p></div>
+    <div><b>Save your admin link.</b><p>This blitz is kept until you delete it. The admin link is how you manage or delete it from another device, or after clearing this browser. Keep it to yourself: the invite link is for testers.</p></div>
     <div class="bb-ctas"><button type="button" class="bb-btn solid" data-action="copy-admin">Copy admin link</button><button type="button" class="bb-link" data-action="keep-done">Done</button></div>
   </div>`
       : '';

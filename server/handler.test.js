@@ -169,6 +169,97 @@ test('the cap stays in range, and a deleted open blitz leaves the list', async (
   assert.equal((await data(await call(s, 'GET', '?list=1'))).body.open.length, 1);
 });
 
+const WEEK = 7 * 24 * 3600;
+const blitzKeys = (s, id) => [...s.kv.m.keys()].filter((k) => k.startsWith(`bb:${id}:`)).sort();
+/** Turns a blitz into one made before blitzes were kept: no mark in its setup, and an expiry on every key. */
+function madeBefore(s, id, seconds = WEEK) {
+  const meta = JSON.parse(s.kv.m.get(`bb:${id}:meta`));
+  delete meta.kept;
+  s.kv.m.set(`bb:${id}:meta`, JSON.stringify(meta));
+  for (const k of blitzKeys(s, id)) s.kv.ttl.set(k, seconds);
+}
+
+test('a blitz is kept: nothing it writes expires, and rate limits still do', async () => {
+  const s = stores();
+  const { id, key } = await created(s, { listed: true });
+  await change(s, id, { op: 'join', tester: 't-jasperjasper' });
+  await change(s, id, { op: 'add', finding: finding('f-aa11'), shot: JPEG });
+  await change(s, id, { op: 'update', fid: 'f-aa11', patch: { status: 'triaged' } });
+  await change(s, id, { op: 'unlist' }, { 'x-blitz-key': key });
+  assert.equal(blitzKeys(s, id).length, 4);
+  assert.deepEqual(
+    blitzKeys(s, id).filter((k) => s.kv.ttl.has(k)),
+    [],
+  );
+  const counters = [...s.kv.m.keys()].filter((k) => k.startsWith('bb:rl:'));
+  assert.ok(counters.length > 0);
+  assert.ok(counters.every((k) => s.kv.ttl.get(k) > 0));
+});
+
+test('a blitz made before they were kept still goes seven days after its last change', async () => {
+  const s = stores();
+  const { id, key } = await created(s, { listed: true });
+  madeBefore(s, id, 60);
+  await change(s, id, { op: 'add', finding: finding('f-aa11') });
+  assert.deepEqual(
+    blitzKeys(s, id).map((k) => s.kv.ttl.get(k)),
+    [WEEK, WEEK, WEEK, WEEK],
+  );
+  madeBefore(s, id, 60);
+  await change(s, id, { op: 'unlist' }, { 'x-blitz-key': key });
+  assert.deepEqual(
+    blitzKeys(s, id).map((k) => s.kv.ttl.get(k)),
+    [WEEK, WEEK, WEEK, WEEK],
+  );
+});
+
+test('an open blitz leaves the list after seven quiet days, stays up, and comes back with a change', async () => {
+  const s = stores();
+  const { id } = await created(s, { listed: true });
+  const open = async () => (await data(await call(s, 'GET', '?list=1'))).body.open.map((o) => o.id);
+  s.kv.m.get('bb:listed').set(id, Date.now() - (WEEK - 60) * 1000);
+  assert.deepEqual(await open(), [id]);
+  s.kv.m.get('bb:listed').set(id, Date.now() - (WEEK + 60) * 1000);
+  assert.deepEqual(await open(), []);
+  assert.equal(s.kv.m.get('bb:listed').size, 0, 'the list itself stays short');
+  assert.equal((await call(s, 'GET', `?id=${id}`)).status, 200);
+  await change(s, id, { op: 'add', finding: finding('f-aa11') });
+  assert.deepEqual(await open(), [id]);
+});
+
+test('a change that lands while its blitz is being deleted leaves nothing behind', async () => {
+  for (const op of [{ op: 'add', finding: finding('f-aa11'), shot: JPEG }, { op: 'join', tester: 't-jasperjasper' }, { op: 'unlist' }]) {
+    const s = stores();
+    const { id, key } = await created(s, { listed: true });
+    // The delete runs after the change has read the blitz, and before it writes.
+    const pipe = s.kv.pipe;
+    let reads = 0;
+    s.kv.pipe = async (cmds) => {
+      const out = await pipe(cmds);
+      if (cmds.some(([c]) => c === 'SISMEMBER') && !reads++)
+        assert.equal((await call(s, 'DELETE', `?id=${id}`, undefined, { 'x-blitz-key': key })).status, 200);
+      return out;
+    };
+    assert.equal((await change(s, id, op, { 'x-blitz-key': key })).status, 404, op.op);
+    assert.deepEqual(blitzKeys(s, id), [], op.op);
+    assert.equal(s.blob.m.size, 0, op.op);
+    assert.equal(s.kv.m.get('bb:listed').size, 0, op.op);
+  }
+});
+
+test('a day’s allowance of new blitzes and screenshots, per address', async () => {
+  const s = stores();
+  const { id } = await created(s);
+  const from = { 'x-real-ip': '192.0.2.7' };
+  const day = Math.floor(Date.now() / 1000 / 86400);
+  s.kv.m.set(`bb:rl:shots:192.0.2.7:${day}`, String(LIMITS.shotsPerDay));
+  s.kv.m.set(`bb:rl:creates:192.0.2.7:${day}`, String(LIMITS.createsPerDay));
+  assert.equal((await change(s, id, { op: 'add', finding: finding('f-aa11'), shot: JPEG }, from)).status, 429);
+  assert.equal(s.blob.m.size, 0);
+  assert.equal((await change(s, id, { op: 'add', finding: finding('f-aa11') }, from)).status, 200, 'a note still goes in');
+  assert.equal((await call(s, 'POST', '', { product: 'Acme', flows: ['Pay'] }, from)).status, 429);
+});
+
 test('odd ids, unknown changes and methods are turned away cleanly', async () => {
   const s = stores();
   assert.equal((await call(s, 'GET', '?id=../../etc')).status, 404);

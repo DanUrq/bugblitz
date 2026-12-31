@@ -393,7 +393,7 @@ export function mountBugBlitz(
     if (!latest) return;
     if (res.status === 404) {
       if (!latest.gone && commit({ ...latest, gone: true }))
-        say('This blitz was deleted or has expired. What you see here is the last copy.', { error: true, ms: 0 });
+        say('This blitz was deleted. What you see here is the last copy.', { error: true, ms: 0 });
       return;
     }
     if (!res.ok || res.data.same) return;

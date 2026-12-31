@@ -3,7 +3,7 @@
 // this, on one device.
 //
 //   POST   /api/blitz                       create one → { id, key, rev, blitz, findings }
-//   GET    /api/blitz?list=1                the open blitzes, newest first (cached at the edge)
+//   GET    /api/blitz?list=1                the open blitzes, latest change first (cached at the edge)
 //   GET    /api/blitz?id=…[&rev=n]          the blitz, or { rev, same: true } when nothing changed
 //   POST   /api/blitz?id=…                  a change: { op, tester, … } (see OPS)
 //   GET    /api/blitz?id=…&shot=<finding>   a finding's screenshot, from the private Blob store
@@ -12,11 +12,14 @@
 // Private blitzes (the default) are reached only through their link, whose id is random and long
 // enough not to guess. Open ones are listed for anyone to join. Either way a tester joins once,
 // with an id their device keeps, before they can change anything, and every blitz has a tester cap.
-// Everything expires seven days after the last change.
+// A blitz is kept until its creator deletes it. Blitzes made before that was so were promised to go
+// seven days after their last change, and still do: their setup has no `kept` mark. An open blitz
+// leaves the list after seven days without a change, and comes back with the next one.
 //
 // Redis layout, per blitz: bb:<id>:meta (the setup, JSON), bb:<id>:f (a hash, one field per
 // finding, so two testers never overwrite each other), bb:<id>:t (the set of tester ids) and
-// bb:<id>:rev (bumped on every write; boards poll it). bb:listed is a sorted set of open blitzes.
+// bb:<id>:rev (bumped on every write; boards poll it). bb:listed is a sorted set of open blitzes, by
+// last change. bb:rl:* are the rate limits' counters, the only keys that always expire.
 
 import {
   LIMITS as RULES,
@@ -32,10 +35,13 @@ import {
 } from '../src/core.js';
 
 export const LIMITS = {
-  ttl: 7 * 24 * 3600,
+  oldTtl: 7 * 24 * 3600, // blitzes made before they were kept
+  listedFor: 7 * 24 * 3600, // how long an open blitz stays on the list without a change
   findings: 300,
   shotBytes: 700 * 1024,
   createsPerHour: 20,
+  createsPerDay: 40, // blitzes and screenshots are kept, so one address can only add so many a day
+  shotsPerDay: 300,
   writesPerMinute: 120,
   listed: 12,
 };
@@ -93,11 +99,29 @@ export function jpegBytes(dataUrl) {
   return bytes.length && bytes.length <= LIMITS.shotBytes && bytes[0] === 0xff && bytes[1] === 0xd8 ? bytes : null;
 }
 
-/** Writes, bumps the revision and pushes every key's expiry out to seven days from now. Returns the new revision. */
-async function write(kv, id, cmds) {
+/** The blitz was deleted, or was never there. */
+class Gone extends Error {}
+const GONE = 'This blitz was deleted, or the link is wrong.';
+
+/** Writes, bumps the revision and moves an open blitz up the list. Returns the new revision. If the
+ *  blitz was deleted in the meantime, clears what this just wrote (nothing else would) and throws Gone. */
+async function write(kv, id, meta, cmds) {
   const k = keys(id);
-  const expire = [k.meta, k.f, k.rev, k.t].map((key) => ['EXPIRE', key, LIMITS.ttl]);
-  const out = await kv.pipe([...cmds, ['INCR', k.rev], ...expire]);
+  const all = [k.meta, k.f, k.rev, k.t];
+  const out = await kv.pipe([
+    ...cmds,
+    ['INCR', k.rev],
+    ...(meta.listed ? [['ZADD', LISTED, Date.now(), id]] : []),
+    ...(meta.kept ? [] : all.map((key) => ['EXPIRE', key, LIMITS.oldTtl])),
+    ['EXISTS', k.meta],
+  ]);
+  if (!out.at(-1)) {
+    await kv.pipe([
+      ['DEL', ...all],
+      ['ZREM', LISTED, id],
+    ]);
+    throw new Gone();
+  }
   return out[cmds.length];
 }
 
@@ -111,7 +135,11 @@ const parseFindings = (vals) => (vals || []).map((v) => JSON.parse(v)).sort((a, 
 /* ---------- reading ---------- */
 
 async function listOpen(kv) {
-  const ids = (await kv.cmd('ZREVRANGE', LISTED, 0, LIMITS.listed * 2 - 1)) || [];
+  const [, found] = await kv.pipe([
+    ['ZREMRANGEBYSCORE', LISTED, '-inf', Date.now() - LIMITS.listedFor * 1000],
+    ['ZREVRANGE', LISTED, 0, LIMITS.listed * 2 - 1],
+  ]);
+  const ids = found || [];
   const rows = ids.length
     ? await kv.pipe(
         ids.flatMap((x) => [
@@ -136,7 +164,7 @@ async function listOpen(kv) {
         createdAt: meta.createdAt,
       });
   });
-  if (gone.length) await kv.cmd('ZREM', LISTED, ...gone); // expired or unlisted since they were listed
+  if (gone.length) await kv.cmd('ZREM', LISTED, ...gone); // deleted or unlisted since they were listed
   return json({ open }, 200, { 'Cache-Control': 'public, max-age=30, s-maxage=120, stale-while-revalidate=600' });
 }
 
@@ -153,7 +181,7 @@ async function readBlitz(kv, id, since) {
     ['HVALS', k.f],
     ['SCARD', k.t],
   ]);
-  if (!meta) return fail(404, 'This blitz has expired or was deleted.');
+  if (!meta) return fail(404, GONE);
   return json({ rev: Number(rev) || 0, blitz: publicMeta(JSON.parse(meta), testers), findings: parseFindings(vals) });
 }
 
@@ -168,7 +196,7 @@ async function readShot(blob, id, fid) {
 /* ---------- creating and deleting ---------- */
 
 async function create(kv, req) {
-  if (await limited(kv, req, 'create', LIMITS.createsPerHour, 3600))
+  if ((await limited(kv, req, 'create', LIMITS.createsPerHour, 3600)) || (await limited(kv, req, 'creates', LIMITS.createsPerDay, 86400)))
     return fail(429, 'Too many new blitzes from here. Try again in a while.');
   const body = await req.json();
   const b = createBlitz(body);
@@ -183,13 +211,14 @@ async function create(kv, req) {
     createdAt: now(),
     ownerHash: await sha256(key),
     listed,
+    kept: true,
     cap: listed ? clamp(body.cap, RULES.testers.min, RULES.testers.max, RULES.testers.default) : RULES.testers.max,
   };
   const k = keys(id);
-  if (!(await kv.cmd('SET', k.meta, JSON.stringify(meta), 'NX', 'EX', LIMITS.ttl))) return fail(409, 'Try again.');
+  if (!(await kv.cmd('SET', k.meta, JSON.stringify(meta), 'NX'))) return fail(409, 'Try again.');
   // The creator takes the first place, in the same write.
   const tester = PATTERNS.tester.test(String(body.tester || '')) ? body.tester : null;
-  const rev = await write(kv, id, [...(tester ? [['SADD', k.t, tester]] : []), ...(listed ? [['ZADD', LISTED, Date.now(), id]] : [])]);
+  const rev = await write(kv, id, meta, tester ? [['SADD', k.t, tester]] : []);
   return json({ id, key, rev, blitz: publicMeta(meta, tester ? 1 : 0), findings: [] }, 201);
 }
 
@@ -201,15 +230,19 @@ async function remove(kv, blob, req, id) {
   ]);
   if (!meta) return json({ ok: true });
   if (!(await isOwner(req, JSON.parse(meta)))) return fail(403, 'Only whoever set it up can delete it.');
-  await blob.del(
-    parseFindings(vals)
+  const shots = (list) =>
+    parseFindings(list)
       .filter((f) => f.shot)
-      .map((f) => shotPath(id, f.id)),
-  );
-  await kv.pipe([
+      .map((f) => shotPath(id, f.id));
+  // Screenshots first: if that fails, the blitz is still there to try again.
+  const first = shots(vals);
+  await blob.del(first);
+  const [latest] = await kv.pipe([
+    ['HVALS', k.f],
     ['DEL', k.meta, k.f, k.rev, k.t],
     ['ZREM', LISTED, id],
   ]);
+  await blob.del(shots(latest).filter((path) => !first.includes(path))); // logged while the first ones went
   return json({ ok: true });
 }
 
@@ -225,13 +258,13 @@ const OPS = {
       if (member) return json({ ok: true });
       const cap = meta.cap || RULES.testers.max;
       if (testers >= cap) return fail(409, `This blitz is full: ${cap} testers already joined.`, { full: true });
-      return json({ ok: true, rev: await write(kv, id, [['SADD', k.t, body.tester]]) });
+      return json({ ok: true, rev: await write(kv, id, meta, [['SADD', k.t, body.tester]]) });
     },
   },
 
   add: {
     auth: 'tester',
-    async run({ kv, blob, id, k, body, count }) {
+    async run({ kv, blob, req, id, k, meta, body, count }) {
       const raw = body.finding || {};
       if (!PATTERNS.finding.test(String(raw.id || ''))) return fail(400, 'That isn’t a finding id.');
       const clean = cleanFinding({ ...raw, status: 'open', createdAt: now(), updatedAt: null, screenshot: null }, { reporter: 'Someone' });
@@ -241,16 +274,23 @@ const OPS = {
       if (body.shot) {
         const bytes = jpegBytes(body.shot);
         if (!bytes) return fail(413, 'That screenshot is too big or not a JPEG.');
+        if (await limited(kv, req, 'shots', LIMITS.shotsPerDay, 86400))
+          return fail(429, 'Too many screenshots from here today. Log it without one.');
         await blob.put(shotPath(id, finding.id), bytes);
         finding.shot = true;
       }
-      return json({ rev: await write(kv, id, [['HSET', k.f, finding.id, JSON.stringify(finding)]]), finding });
+      try {
+        return json({ rev: await write(kv, id, meta, [['HSET', k.f, finding.id, JSON.stringify(finding)]]), finding });
+      } catch (err) {
+        if (err instanceof Gone && finding.shot) await blob.del([shotPath(id, finding.id)]);
+        throw err;
+      }
     },
   },
 
   update: {
     auth: 'tester',
-    async run({ kv, id, k, body, found }) {
+    async run({ kv, id, k, meta, body, found }) {
       const fields = [];
       for (const f of found) {
         if (!f) return fail(404, 'That finding is gone.');
@@ -259,30 +299,30 @@ const OPS = {
         if (next !== f) fields.push(f.id, JSON.stringify(next));
       }
       if (!fields.length) return json({ ok: true });
-      return json({ rev: await write(kv, id, [['HSET', k.f, ...fields]]) });
+      return json({ rev: await write(kv, id, meta, [['HSET', k.f, ...fields]]) });
     },
   },
 
   remove: {
     auth: 'tester',
-    async run({ kv, blob, id, k, found: [f] }) {
+    async run({ kv, blob, id, k, meta, found: [f] }) {
       if (!f) return fail(404, 'That finding is gone.');
       if (!canRemove(f)) return fail(409, 'Only new findings can be removed.');
       if (f.shot) await blob.del([shotPath(id, f.id)]);
-      return json({ rev: await write(kv, id, [['HDEL', k.f, f.id]]) });
+      return json({ rev: await write(kv, id, meta, [['HDEL', k.f, f.id]]) });
     },
   },
 
   unlist: {
     auth: 'owner',
     async run({ kv, id, k, meta }) {
-      return json({
-        ok: true,
-        rev: await write(kv, id, [
-          ['SET', k.meta, JSON.stringify({ ...meta, listed: false }), 'EX', LIMITS.ttl],
-          ['ZREM', LISTED, id],
-        ]),
-      });
+      const next = { ...meta, listed: false };
+      // XX: only if it's still there, so a blitz deleted a moment ago doesn't come back.
+      const cmds = [
+        ['SET', k.meta, JSON.stringify(next), 'XX'],
+        ['ZREM', LISTED, id],
+      ];
+      return json({ ok: true, rev: await write(kv, id, next, cmds) });
     },
   },
 };
@@ -303,7 +343,7 @@ async function change(kv, blob, req, id) {
     ['HLEN', k.f],
     ...fids.map((fid) => ['HGET', k.f, fid]),
   ]);
-  if (!meta) return fail(404, 'This blitz has expired or was deleted.');
+  if (!meta) return fail(404, GONE);
   const parsed = JSON.parse(meta);
   if (op.auth === 'tester' && !member) return fail(403, 'Join the blitz first.');
   if (op.auth === 'owner' && !(await isOwner(req, parsed))) return fail(403, 'Only whoever set it up can do that.');
@@ -333,6 +373,7 @@ export async function handle(req, { kv, blob }) {
     }
   } catch (err) {
     if (err instanceof SyntaxError) return fail(400, 'Invalid request.');
+    if (err instanceof Gone) return fail(404, GONE);
     if (err instanceof FormError) return fail(400, err.message, { field: err.field });
     console.error('bug-blitz', err);
     return fail(500, 'Something went wrong. Try again.');

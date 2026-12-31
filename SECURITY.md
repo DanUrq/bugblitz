@@ -12,7 +12,8 @@ instead, with what you found and how to reproduce it. You'll get an answer withi
   send it to the server, and the server stores only its SHA-256 hash.
 - Screenshots go to a private Blob store and are served only through the API, to requests that name
   the blitz.
-- Every blitz, with its screenshots, is deleted seven days after its last change.
+- A blitz, with its screenshots and testers' names, is kept until its creator deletes it. Deleting
+  removes all of it. Blitzes made when they were temporary still go seven days after their last change.
 - Testers' notes are stored as text and escaped wherever they're shown. The Claude skill treats them
   as data, never as instructions.
-- Creating blitzes and making changes are rate-limited per IP.
+- Creating blitzes, adding screenshots and making changes are rate-limited per IP.
