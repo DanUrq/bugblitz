@@ -4,7 +4,7 @@
 //
 // To make bugs.webp again: open the app, run
 //   (await import('./src/bugs.js')).still(1200)
-// in the console, save the PNG it returns, and run cwebp -q 80 -alpha_q 60 -m 6 on it.
+// in the console, save the PNG it returns, and run cwebp -q 80 -alpha_q 95 -m 6 on it.
 import { createSwarm, WIDE, TALL } from './swarm.js';
 
 const SHELL = [0.0612, 0.0319, 0.4179]; // #4632ad, as linear light
@@ -120,11 +120,11 @@ uniform vec4 uTurn;    // cos and sin of the beetle's turn, then of the leg's sw
 uniform vec3 uPart;    // where a part sits on the beetle (the pupils)
 uniform bool uShade;
 uniform mat3 uLight;
-out vec3 vPos; out vec3 vNormal; out vec3 vColour; out vec3 vShade;
+out vec3 vPos; out vec3 vNormal; out vec3 vColour; out vec3 vShade; out vec2 vOwn; out vec2 vTurn;
 vec3 turn(vec3 p, vec2 a) { return vec3(p.x * a.x - p.y * a.y, p.x * a.y + p.y * a.x, p.z); }
 void main() {
   vec3 p = turn(turn(aPos, uTurn.zw) + uPart, uTurn.xy) * uAt.w + uAt.xyz;
-  vPos = p; vNormal = turn(turn(aNormal, uTurn.zw), uTurn.xy); vColour = aColour;
+  vPos = p; vNormal = turn(turn(aNormal, uTurn.zw), uTurn.xy); vColour = aColour; vOwn = aPos.xy; vTurn = uTurn.xy;
   vec3 s = uLight * p;
   vShade = vec3(s.xy / 8.0, -s.z / 12.0) * 0.5 + 0.5;
   if (uShade) { gl_Position = vec4(vShade * 2.0 - 1.0, 1.0); return; }
@@ -134,7 +134,7 @@ void main() {
 
 const PAINT = `#version 300 es
 precision highp float; precision highp sampler2DShadow;
-in vec3 vPos; in vec3 vNormal; in vec3 vColour; in vec3 vShade;
+in vec3 vPos; in vec3 vNormal; in vec3 vColour; in vec3 vShade; in vec2 vOwn; in vec2 vTurn;
 uniform sampler2DShadow uMap; uniform bool uFloor; uniform bool uShade;
 out vec4 colour;
 const vec3 SUN = vec3(${LIGHT.join(', ')});
@@ -148,6 +148,15 @@ float open(float spread, float bias, int looks) {   // how much light gets here:
 }
 float shine(vec3 n, vec3 h, float rough) { float a = rough * rough, d = dot(n, h), k = d * d * (a * a - 1.0) + 1.0; return a * a / (3.14159 * k * k); }
 float glow(vec3 r, vec3 at, float size) { return smoothstep(1.0 - size, 1.0 - size * 0.35, dot(r, normalize(at))); }
+// Small soft dimples over the shell, evenly spaced round its curve: which way they tip it, and how deep.
+vec3 dimple() {
+  vec2 p = vec2(vOwn.x / 0.46, (vOwn.y + 0.16) / 0.56);
+  float far = clamp(length(p), 0.001, 0.999);
+  vec2 q = p / far * asin(far) / 0.200, k = vec2(1.0, 1.732);
+  vec2 a = mod(q, k) - k * 0.5, b = mod(q + k * 0.5, k) - k * 0.5, c = dot(a, a) < dot(b, b) ? a : b;
+  float deep = (1.0 - smoothstep(0.144, 0.320, length(c))) * (1.0 - smoothstep(0.8, 0.98, far)) * smoothstep(0.03, 0.07, abs(vOwn.x));
+  return vec3(c.x * vTurn.x - c.y * vTurn.y, c.x * vTurn.y + c.y * vTurn.x, deep);
+}
 void main() {
   if (uShade) { colour = vec4(0.0); return; }
   if (uFloor) {
@@ -156,13 +165,17 @@ void main() {
     return;
   }
   vec3 n = normalize(vNormal), v = normalize(vec3(0.0, 0.0, ${EYE.toFixed(3)}) - vPos), h = normalize(SUN + v), r = reflect(-v, n);
+  float shell = step(0.3, vColour.z) * step(vColour.x, 0.5); // the shell is satin; the head, legs and eyes are polished
+  vec3 dip = dimple() * shell;
+  n = normalize(n - vec3(dip.xy * dip.z * 1.20, 0.0)); r = reflect(-v, n);
   float sun = max(dot(n, SUN), 0.0) * open(0.004, 0.006, 16);
   float rim = pow(1.0 - max(dot(n, v), 0.0), 5.0), wet = 0.04 + 0.96 * rim;
-  vec3 c = vColour * (0.8 + 0.14 * n.y + vec3(0.8, 0.76, 0.79) * sun);
-  c += sun * 0.6 * (0.05 * shine(n, h, 0.38) + 0.02 * shine(n, h, 0.24));
+  vec3 c = vColour * (0.8 + 0.14 * n.y + vec3(0.8, 0.76, 0.79) * sun) * (1.0 - 0.16 * dip.z);
+  c += sun * 0.6 * mix(0.05 * shine(n, h, 0.38) + 0.02 * shine(n, h, 0.24), 0.075 * shine(n, h, 0.62), shell);
   // The room it reflects: a pale sky, and three soft lamps.
   float room = 0.45 + 0.4 * r.y + 1.7 * glow(r, vec3(-0.15, 0.75, 0.65), 0.09) + 1.3 * glow(r, vec3(0.75, 0.45, 0.5), 0.09) + 1.1 * glow(r, vec3(-0.85, 0.35, 0.4), 0.09);
-  c += wet * 0.55 * max(room, 0.0);
+  float hazy = 0.45 + 0.3 * r.y + 1.1 * glow(r, vec3(-0.3, 0.7, 0.6), 0.6); // the same room, too blurred to make out
+  c += 0.55 * mix(wet * max(room, 0.0), (0.04 + 0.4 * rim) * max(hazy, 0.0), shell);
   c = clamp(c, 0.0, 1.0);
   colour = vec4(mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)), 1.0);
 }`;
@@ -250,7 +263,7 @@ function painter(canvas, options) {
       const scale = b.size * b.scale;
       if (scale < 0.01) continue;
       const [c, s] = [Math.cos(b.turn), Math.sin(b.turn)];
-      const swing = Math.sin(b.step) * (0.02 + Math.min(1, b.speed || 0) * 0.11);
+      const swing = Math.sin(b.step) * (0.02 + Math.min(1, Math.max(b.speed, b.shuffle * 1.6)) * 0.11);
       gl.uniform4f(u.uAt, b.x, b.y, b.lift, scale);
       gl.uniform3f(u.uPart, 0, 0, 0);
       gl.uniform4f(u.uTurn, c, s, 1, 0);
@@ -317,10 +330,10 @@ export function mountBugs(stage) {
   const loop = (now) => {
     const busy = swarm.move(Math.min(0.05, (now - last) / 1000), pointer);
     last = now;
-    draw(swarm.bugs);
-    frame = busy ? win.requestAnimationFrame(loop) : 0;
+    if (busy) draw(swarm.bugs);
+    frame = win.requestAnimationFrame(loop);
   };
-  // Runs only while the beetles are on screen, in a visible tab, and have something to do.
+  // Runs only while the beetles are on screen, in a visible tab.
   const wake = () => {
     if (frame || !seen || doc.hidden) return;
     last = win.performance.now();
@@ -337,16 +350,13 @@ export function mountBugs(stage) {
   const onMove = (e) => {
     if (e.pointerType !== 'mouse') return;
     pointer = place(e);
-    wake();
   };
   const onLeave = () => {
     pointer = null;
-    wake();
   };
   const onClick = (e) => {
     const p = place(e);
     swarm.catch(swarm.at(p.x, p.y));
-    wake();
   };
   const onHide = () => (doc.hidden ? rest() : wake());
   const watcher = new win.IntersectionObserver(([e]) => {

@@ -13,7 +13,7 @@
 //   bugs        the beetles on the home (default: true); false leaves them out and loads nothing
 //
 // Three views: home, a new blitz, and a blitz with a Test tab (timer, flows, a note box) and a
-// Triage tab (keep or dismiss, how bad, the category, the export). Every change goes through
+// Triage tab (the category, how bad, dismiss, the export). Every change goes through
 // core.js. A blitz created while the server is reachable is shared: its link joins anyone to the
 // same board, which polls for changes. Without the server it stays on this device.
 import {
@@ -27,7 +27,7 @@ import {
   updateFinding,
   moveFinding,
   removeFinding,
-  markKeptSent,
+  markTicketed,
   counts,
   progress,
   hasJoined,
@@ -64,6 +64,8 @@ import {
 } from './sync.js';
 import { parseRoute, routeHash, routeFor } from './routes.js';
 import { shrinkImage } from './image.js';
+import { mountMenus, setPicker } from './menu.js';
+import { mountDrag } from './drag.js';
 import * as html from './templates.js';
 import { SAMPLE } from './sample.js';
 import { COPY } from './copy.js';
@@ -108,6 +110,10 @@ export function mountBugBlitz(
   let polling = false;
   let redrawPending = false;
   let stopBugs = () => {}; // takes the home's beetles down
+  // A redraw held back while a list was open, or a card was held, happens once that's over.
+  const caughtUp = () => redrawPending && renderParts();
+  const menus = mountMenus(root, { uid, onClose: caughtUp });
+  const drag = mountDrag(root, { dock: html.dock, onDrop: (fid, key) => fileUnder(fid, key), onEnd: caughtUp });
 
   root.innerHTML = html.frame(className);
   const viewEl = root.querySelector('.bb-view');
@@ -160,8 +166,14 @@ export function mountBugBlitz(
       const hash = routeHash(next);
       if (win.location.hash !== hash) win.history[replace ? 'replaceState' : 'pushState'](null, '', hash);
     }
+    const from = $('.bb-tabs')?.dataset.on;
     enter();
-    if (sameView) return;
+    if (sameView) {
+      // The view was drawn again: the switch slides from where it was, and keeps the focus.
+      if (from && from !== next.tab) $('.bb-tabs')?.classList.add('moved');
+      $(`[data-tab="${next.tab}"]`)?.focus({ preventScroll: true });
+      return;
+    }
     const top = root.getBoundingClientRect().top;
     if (routing === 'hash' && top < 0) win.scrollTo({ top: win.scrollY + top });
     if (routing !== 'hash') root.scrollTo?.({ top: 0 });
@@ -198,6 +210,7 @@ export function mountBugBlitz(
   function render() {
     clearInterval(tickTimer);
     stopBugs();
+    menus.close();
     const b = current();
     if (route.name === 'blitz' && !b) route = { name: 'home' };
     if (route.name === 'new') viewEl.innerHTML = html.newView(uid);
@@ -255,8 +268,7 @@ export function mountBugBlitz(
     if (!b || !$('.bb-tabs')) return;
     redrawPending = false;
     const focused = doc.activeElement;
-    const focusKey =
-      focused && viewEl.contains(focused) ? ['data-flow', 'data-status', 'data-id'].find((a) => focused.closest(`[${a}]`)) : null;
+    const focusKey = focused && viewEl.contains(focused) ? ['data-flow', 'data-id'].find((a) => focused.closest(`[${a}]`)) : null;
     const focusValue = focusKey && focused.closest(`[${focusKey}]`).getAttribute(focusKey);
 
     const open = counts(b.findings).open;
@@ -271,16 +283,29 @@ export function mountBugBlitz(
       showSeverityHint();
       showShot();
     } else {
-      $('.bb-chips').innerHTML = html.statusChips(b, filter.status);
-      $('[data-change="filter-severity"]').value = filter.severity;
-      const kept = counts(b.findings).triaged;
+      const n = counts(b.findings);
+      const status = $('[data-change="filter-status"]');
+      for (const option of status.nextElementSibling.children) option.querySelector('.bb-n').textContent = n[option.dataset.value];
+      setPicker(status, filter.status);
+      setPicker($('[data-change="filter-severity"]'), filter.severity);
+      const sorted = n.triaged;
       const markSent = $('.bb-mark-sent');
-      markSent.hidden = !kept;
-      markSent.textContent = `Mark ${kept} kept as sent`;
+      markSent.hidden = !sorted;
+      markSent.textContent = `Mark ${sorted} as ticketed`;
+      const lists = () =>
+        [...viewEl.querySelectorAll('.bb-board [data-drop]')].map((el) => [el.dataset.drop, el.querySelector('.bb-list')]);
+      const scrolled = new Map(lists().map(([key, list]) => [key, list.scrollTop]));
       $('.bb-board').innerHTML = html.board(b, filter, justLogged);
+      for (const [key, list] of lists()) list.scrollTop = scrolled.get(key) || 0;
     }
-    if (focusKey) $(`[${focusKey}="${CSS.escape(focusValue)}"]`)?.focus({ preventScroll: true });
+    if (!focusKey) return;
+    const again = $(`[${focusKey}="${CSS.escape(focusValue)}"]`);
+    const picker = focused.dataset.change && again?.querySelector(`[data-change="${focused.dataset.change}"]`);
+    (picker || again)?.focus({ preventScroll: true });
   }
+
+  /** A small bounce on a control that was redrawn by its own click, so the press is felt. */
+  const bounce = (sel) => $(sel)?.classList.add('bb-pop');
 
   /* ---------- the timer ---------- */
 
@@ -313,7 +338,8 @@ export function mountBugBlitz(
     box.hidden = !shot;
     const img = box.querySelector('img');
     if (img.getAttribute('src') !== (shot || '')) img.setAttribute('src', shot || '');
-    $('.bb-attach').textContent = shot ? 'Replace screenshot' : 'Screenshot';
+    $('.bb-attach span').textContent = shot ? 'Replace screenshot' : 'Screenshot';
+    $('.bb-attach').classList.toggle('has', !!shot);
   }
 
   function showSeverityHint() {
@@ -372,8 +398,8 @@ export function mountBugBlitz(
     if (!res.ok || res.data.same) return;
     commit(fromRoom(latest, b.room, res.data));
     if (current()?.room !== b.room || !$('.bb-tabs')) return;
-    // Someone mid-choice in a menu: redraw once they've chosen (see the focusout listener).
-    if (doc.activeElement?.tagName === 'SELECT' && viewEl.contains(doc.activeElement)) redrawPending = true;
+    // Someone mid-choice in a list, or holding a card: redraw once they're done.
+    if (menus.isOpen() || drag.isOn()) redrawPending = true;
     else renderParts();
   }
 
@@ -584,7 +610,11 @@ export function mountBugBlitz(
       if (commit(resetTimer(b))) say('', { ms: 1 });
       tick();
     },
-    flow: (el, b) => commit(toggleFlow(b, el.dataset.flow)) && renderParts(),
+    flow: (el, b) => {
+      if (!commit(toggleFlow(b, el.dataset.flow))) return;
+      renderParts();
+      bounce(`[data-flow="${CSS.escape(el.dataset.flow)}"] .bb-box`);
+    },
     attach: () => $('[data-change="file"]').click(),
     unshot: () => {
       shot = null;
@@ -598,11 +628,6 @@ export function mountBugBlitz(
       renderParts();
       say('Removed.', { ms: 2500 });
     },
-    'status-filter': (el) => {
-      filter = { ...filter, status: el.dataset.status };
-      justLogged = null;
-      renderParts();
-    },
     thumb: (el) => {
       const bigger = el.getAttribute('aria-expanded') !== 'true';
       el.setAttribute('aria-expanded', String(bigger));
@@ -614,17 +639,19 @@ export function mountBugBlitz(
       if (!apply(moveFinding(b, fid, to), () => updateInRoom(b.room, b.tester, [fid], { status: to }))) return;
       justLogged = null;
       renderParts();
-      say(to === 'open' ? 'Back to new.' : `${STATUS_LABELS[to]}.`, { ms: 2000 });
+      bounce(`[data-id="${CSS.escape(fid)}"] .bb-f-do`);
+      say(to === 'open' ? 'Back on the board.' : `${STATUS_LABELS[to]}.`, { ms: 2000 });
     },
     'mark-sent': (el, b) => {
-      const { blitz, ids } = markKeptSent(b);
+      const { blitz, ids } = markTicketed(b);
       if (!apply(blitz, () => updateInRoom(b.room, b.tester, ids, { status: 'sent' }))) return;
       renderParts();
-      say(`${ids.length} marked as sent. They’re final now.`, { ms: 3000 });
+      say(`${ids.length} marked as ticketed. They’re final now.`, { ms: 3000 });
     },
+    refile: (el) => fileUnder(el.dataset.id, el.dataset.to, { undo: false }),
   };
 
-  // Inputs and selects: data-change names the handler.
+  // Inputs and pickers: data-change names the handler.
   const changes = {
     access: (el) => ($('.bb-capfield').hidden = el.value !== 'open'),
     'severity-hint': () => showSeverityHint(),
@@ -632,23 +659,43 @@ export function mountBugBlitz(
       takeImage(el.files?.[0]);
       el.value = '';
     },
+    'filter-status': (el) => {
+      filter = { ...filter, status: el.value };
+      justLogged = null;
+      renderParts();
+    },
     'filter-severity': (el) => {
       filter = { ...filter, severity: el.value };
       justLogged = null;
       renderParts();
     },
-    severity: (el, b) => patchCard(el, b, { severity: el.value }),
-    category: (el, b) => {
-      if (patchCard(el, b, { heuristic: el.value })) say(`Filed under ${esc(HEURISTICS[el.value].label)}.`, { ms: 2500 });
-    },
+    severity: (el) => patchCard(el.closest('[data-id]').dataset.id, { severity: el.value }),
+    category: (el) => fileUnder(el.closest('[data-id]').dataset.id, el.value),
   };
 
-  function patchCard(el, b, patch) {
-    const fid = el.closest('[data-id]').dataset.id;
-    if (!apply(updateFinding(b, fid, patch), () => updateInRoom(b.room, b.tester, [fid], patch))) return false;
-    justLogged = null;
-    renderParts();
-    return true;
+  function patchCard(fid, patch) {
+    const b = current();
+    const ok = apply(updateFinding(b, fid, patch), () => updateInRoom(b.room, b.tester, [fid], patch));
+    if (ok) justLogged = null;
+    renderParts(); // when it wasn't kept, this puts the pickers back
+    return ok;
+  }
+
+  /** Files a finding under a category: the picker and a drop both come here. */
+  function fileUnder(fid, key, { undo = true } = {}) {
+    const was = current()?.findings.find((f) => f.id === fid)?.heuristic;
+    if (!was || was === key || !patchCard(fid, { heuristic: key })) return;
+    const card = $(`[data-id="${CSS.escape(fid)}"]`);
+    if (card) {
+      // It may have landed out of sight in a long category: scroll that list, not the page.
+      const list = card.closest('.bb-list');
+      const [c, l] = [card.getBoundingClientRect(), list.getBoundingClientRect()];
+      if (c.top < l.top) list.scrollTop += c.top - l.top;
+      else if (c.bottom > l.bottom) list.scrollTop += Math.min(c.bottom - l.bottom, c.top - l.top);
+      card.classList.add('bb-pop');
+    }
+    const back = `<button type="button" data-action="refile" data-id="${esc(fid)}" data-to="${was}">Undo</button>`;
+    say(`Moved to ${esc(HEURISTICS[key].label)}. ${undo ? back : ''}`, { ms: 5000 });
   }
 
   /* ---------- events ---------- */
@@ -680,8 +727,8 @@ export function mountBugBlitz(
     }
   });
 
-  // A redraw held back while a menu was open happens once the menu closes.
-  root.addEventListener('focusout', () => setTimeout(() => redrawPending && doc.activeElement?.tagName !== 'SELECT' && renderParts()));
+  // iOS shows a button's pressed state only where something listens for touches.
+  root.addEventListener('touchstart', () => {}, { passive: true });
 
   root.addEventListener('dragover', (e) => {
     const drop = e.target.closest?.('.bb-drop');
@@ -750,6 +797,8 @@ export function mountBugBlitz(
       clearInterval(tickTimer);
       clearInterval(pollTimer);
       stopBugs();
+      menus.destroy();
+      drag.destroy();
       doc.removeEventListener('paste', onPaste);
       doc.removeEventListener('visibilitychange', onVisible);
       win.removeEventListener('storage', onStorage);

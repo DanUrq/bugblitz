@@ -34,7 +34,7 @@ import {
   cleanFinding,
   patchFinding,
   canRemove,
-  markKeptSent,
+  markTicketed,
   hasJoined,
   reporterFor,
   randomId,
@@ -130,6 +130,17 @@ test('triage moves open → triaged → sent, or dismissed; sent is final and ba
   assert.equal(updateFinding(blitz, id, { severity: 'low' }), before, 'a sent finding is not edited');
 });
 
+test('filing a finding sorts it, and taking it back to To sort undoes that', () => {
+  const { blitz, finding } = addFinding(normalize({}), { note: 'x' });
+  const status = (b) => b.findings[0].status;
+  const filed = updateFinding(blitz, finding.id, { heuristic: 'consistency' });
+  assert.equal(status(filed), 'triaged');
+  assert.equal(status(updateFinding(filed, finding.id, { heuristic: DEFAULT_HEURISTIC })), 'open');
+  const dismissed = moveFinding(filed, finding.id, 'dismissed');
+  assert.equal(status(moveFinding(dismissed, finding.id, 'open')), 'triaged', 'it comes back where it was');
+  assert.equal(cleanFinding({ id: 'a', note: 'x', heuristic: 'consistency', status: 'open' }).status, 'triaged', 'older data');
+});
+
 test('re-filing changes the heuristic and severity, and only to known ones', () => {
   const added = addFinding(normalize({}), { note: 'x' });
   const { finding } = added;
@@ -138,7 +149,8 @@ test('re-filing changes the heuristic and severity, and only to known ones', () 
   assert.deepEqual([blitz.findings[0].heuristic, blitz.findings[0].severity], ['consistency', 'critical']);
   blitz = updateFinding(blitz, finding.id, { heuristic: 'nonsense', severity: 'huge' });
   assert.equal(blitz.findings[0].heuristic, 'consistency');
-  assert.equal(removeFinding(blitz, finding.id).findings.length, 0);
+  assert.equal(removeFinding(blitz, finding.id), blitz, 'once filed, it is dismissed instead');
+  assert.equal(removeFinding(added.blitz, finding.id).findings.length, 0);
 });
 
 test('filters, counts and the board by heuristic, most severe first', () => {
@@ -162,7 +174,7 @@ test('the export: most severe first, dismissed left out', () => {
   const md = toMarkdown(normalize(SAMPLE));
   assert.match(md, /^# Bug blitz: Fernly, a savings app\n/);
   assert.ok(md.indexOf('## Blocks me: critical') < md.indexOf('## Serious: high'));
-  assert.match(md, /- \*\*Error prevention\*\*: Withdraw lets me[^\n]*_\(kept, Wally, s6\)_/);
+  assert.match(md, /- \*\*Error prevention\*\*: Withdraw lets me[^\n]*_\(sorted, Wally, s6\)_/);
   assert.match(md, /## Flows\n\n- Sign up and verify your email/);
   assert.match(md, /bug-blitz-tickets skill/);
   const shared = toMarkdown(
@@ -301,11 +313,11 @@ test('one set of finding rules: cleaning, patching and what can be removed', () 
   assert.deepEqual([canRemove(f), canRemove(kept)], [true, false]);
 });
 
-test('removing only takes new findings off, and marking kept as sent moves just the kept ones', () => {
+test('removing only takes new findings off, and marking as ticketed moves just the sorted ones', () => {
   const b = normalize(SAMPLE);
   const kept = b.findings.filter((f) => f.status === 'triaged').map((f) => f.id);
   assert.equal(removeFinding(b, kept[0]), b);
-  const { blitz, ids } = markKeptSent(b);
+  const { blitz, ids } = markTicketed(b);
   assert.deepEqual(ids, kept);
   assert.ok(blitz.findings.filter((f) => kept.includes(f.id)).every((f) => f.status === 'sent'));
 });

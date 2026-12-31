@@ -16,19 +16,31 @@ test('the beetles stay inside their box, chased, caught or left alone', () => {
       if (i % 200 === 0) swarm.catch(swarm.bugs[i % 5]);
       for (const bug of swarm.bugs) {
         const r = reach(bug);
-        assert.ok(Math.abs(bug.x) <= r.x && Math.abs(bug.y) <= r.y, `out at step ${i}`);
+        assert.ok(
+          bug.x >= r.left - 1e-9 && bug.x <= r.right + 1e-9 && bug.y >= r.bottom - 1e-9 && bug.y <= r.top + 1e-9,
+          `out at step ${i}`,
+        );
         assert.ok(Number.isFinite(bug.turn + bug.scale + bug.look.x));
       }
     }
   }
 });
 
-test('they settle by themselves, so nothing keeps drawing', () => {
-  for (let seed = 1; seed <= 50; seed++) {
+test('left alone, they keep finding something to do', () => {
+  for (let seed = 1; seed <= 30; seed++) {
     const swarm = createSwarm(seeded(seed));
-    let busy = true;
-    for (let i = 0; i < 60 * 14; i++) busy = swarm.move(DT, null);
-    assert.equal(busy, false, `seed ${seed}`);
+    let still = 0;
+    for (let i = 0; i < 60 * 60; i++) {
+      still = swarm.move(DT, null) ? 0 : still + DT;
+      assert.ok(still < 3, `seed ${seed}: nothing for ${still.toFixed(1)}s`);
+    }
+  }
+});
+
+test('they start inside their box, so nothing jumps when the still goes', () => {
+  for (const bug of createSwarm(seeded(3)).bugs) {
+    const r = reach(bug);
+    assert.ok(bug.x > r.left && bug.x < r.right && bug.y > r.bottom && bug.y < r.top);
   }
 });
 
